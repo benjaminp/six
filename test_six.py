@@ -19,6 +19,8 @@
 # SOFTWARE.
 
 import operator
+import os
+import subprocess
 import sys
 import types
 import unittest
@@ -87,14 +89,22 @@ def test_MAXSIZE():
 
 
 def test_lazy():
-    if six.PY3:
-        html_name = "html.parser"
-    else:
-        html_name = "HTMLParser"
-    assert html_name not in sys.modules
-    mod = six.moves.html_parser
-    assert sys.modules[html_name] is mod
-    assert "htmlparser" not in six._MovedItems.__dict__
+    # Use a fresh interpreter, as other tests or plugins may already have
+    # imported the html parser module (#335).
+    code = """
+import sys
+import six
+if six.PY3:
+    html_name = "html.parser"
+else:
+    html_name = "HTMLParser"
+assert html_name not in sys.modules
+mod = six.moves.html_parser
+assert sys.modules[html_name] is mod
+assert "htmlparser" not in six._MovedItems.__dict__
+"""
+    six_dir = os.path.dirname(os.path.abspath(six.__file__))
+    subprocess.check_call([sys.executable, "-c", code], cwd=six_dir)
 
 
 try:
