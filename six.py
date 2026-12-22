@@ -765,6 +765,8 @@ if print_ is None:
         """The new-style print function for Python 2.4 and 2.5."""
         fp = kwargs.pop("file", sys.stdout)
         if fp is None:
+            fp = sys.stdout
+        if fp is None:
             return
 
         def write(data):
@@ -819,6 +821,8 @@ if sys.version_info[:2] < (3, 3):
 
     def print_(*args, **kwargs):
         fp = kwargs.get("file", sys.stdout)
+        if fp is None:
+            fp = sys.stdout
         flush = kwargs.pop("flush", False)
         _print(*args, **kwargs)
         if flush and fp is not None:

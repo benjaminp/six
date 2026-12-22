@@ -659,7 +659,13 @@ def test_print_():
     result = out.getvalue()
     assert isinstance(result, six.text_type)
     assert result == six.u("Hello, person!\n")
-    six.print_("Hello", file=None) # This works.
+    save = sys.stdout
+    out = sys.stdout = six.moves.StringIO()
+    try:
+        six.print_("Hello", file=None)
+    finally:
+        sys.stdout = save
+    assert out.getvalue() == "Hello\n"
     out = six.StringIO()
     six.print_(None, file=out)
     assert out.getvalue() == "None\n"
@@ -674,12 +680,93 @@ def test_print_():
     assert not out.flushed
     six.print_("Hello", file=out, flush=True)
     assert out.flushed
+    out = FlushableStringIO()
+    save = sys.stdout
+    sys.stdout = out
+    try:
+        six.print_("Hello", file=None, flush=True)
+    finally:
+        sys.stdout = save
+    assert out.getvalue() == "Hello\n"
+    assert out.flushed
 
 
 def test_print_exceptions():
     pytest.raises(TypeError, six.print_, x=3)
     pytest.raises(TypeError, six.print_, end=3)
     pytest.raises(TypeError, six.print_, sep=42)
+
+
+def test_print_file_none(monkeypatch):
+    class FlushableStringIO(six.StringIO):
+        def __init__(self):
+            six.StringIO.__init__(self)
+            self.flushed = False
+
+        def flush(self):
+            self.flushed = True
+
+    def load_six(version_info=None, hide_print=False):
+        old_version_info = sys.version_info
+        had_print = hasattr(six.moves.builtins, "print")
+        old_print = getattr(six.moves.builtins, "print", None)
+        mod = types.ModuleType("_six_test")
+        mod.__file__ = six.__file__
+        if hide_print and six.PY3:
+            mod.basestring = str
+            mod.unicode = str
+            mod.file = type("_FakeFile", (), {})
+        path = six.__file__
+        if path.endswith((".pyc", ".pyo")):
+            path = path[:-1]
+        fp = open(path, "rb")
+        try:
+            source = fp.read()
+        finally:
+            fp.close()
+        monkeypatch.setattr(sys, "meta_path", list(sys.meta_path))
+        try:
+            if version_info is not None:
+                sys.version_info = version_info
+            if hide_print and had_print:
+                delattr(six.moves.builtins, "print")
+            six.exec_(compile(source, path, "exec"), mod.__dict__)
+        finally:
+            sys.version_info = old_version_info
+            if hide_print and had_print:
+                setattr(six.moves.builtins, "print", old_print)
+        return mod
+
+    # Fallback print_ implementation (used when builtins.print is absent).
+    fallback_six = load_six(
+        version_info=(3, 2, 0, "final", 0) if six.PY3 else None,
+        hide_print=True,
+    )
+    out = FlushableStringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    fallback_six.print_("foo", file=None)
+    assert out.getvalue() == "foo\n"
+    assert not out.flushed
+    fallback_six.print_("bar", file=None, flush=True)
+    assert out.getvalue() == "foo\nbar\n"
+    assert out.flushed
+
+    monkeypatch.setattr(sys, "stdout", None)
+    fallback_six.print_("foo", file=None, flush=True)
+
+    # Wrapper for Python < 3.3 adding flush support around builtin print.
+    lt33_six = load_six(
+        version_info=(3, 2, 0, "final", 0) if six.PY3 else None,
+        hide_print=False,
+    )
+    out = FlushableStringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    lt33_six.print_("foo", file=None, flush=True)
+    assert out.getvalue() == "foo\n"
+    assert out.flushed
+
+    monkeypatch.setattr(sys, "stdout", None)
+    lt33_six.print_("foo", file=None, flush=True)
 
 
 def test_with_metaclass():
